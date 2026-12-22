@@ -96,3 +96,14 @@ unlearn:
   router_epochs: 10
   router_lr: 0.01
   router_retain_per_task: 1000  # Retain examples labelled "no adapter" for the gate.
+
+equal_rank:
+  run_label: request16-equal-rank-v1
+  targets: [15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+  prediction_start: 20  # Reserve the last five targets for prediction evaluation.
+  min_gap_pp: 10.0  # Ten development images per target.
+  random_seed: 4817  # Independent of adapter initialization.
+
+notebook09:
+  run_label: nb09-cifar100-equal-rank-v1
+  random_trials: 100  # Separate random draws per target and seed.
