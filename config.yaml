@@ -107,3 +107,11 @@ equal_rank:
 notebook09:
   run_label: nb09-cifar100-equal-rank-v1
   random_trials: 100  # Separate random draws per target and seed.
+
+notebook10:
+  run_label: nb10-cifar100-position-v1
+  # Each row adds a different offset modulo 15. Every class visits every position.
+  base_order: [0, 1, 14, 2, 13, 3, 12, 4, 11, 5, 10, 6, 9, 7, 8]
+  early: [2, 3, 4, 5]  # Keep the first position separate.
+  late: [12, 13, 14, 15]
+  min_gap_pp: 10.0  # Pilot threshold in percentage points.

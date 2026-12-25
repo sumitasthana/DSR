@@ -38,14 +38,19 @@ def choices(space, gradient, rank, seed, trials=1):
         yield name, p, float((p @ gradient).square().sum() / energy)
 
 
-def measure(cfg, head, fit, dev, seed, *, targets=None, trials=1, persist=None):
+def measure(cfg, head, fit, dev, seed, *, targets=None, trials=1, persist=None,
+            order=None, select=choices):
     opt = cfg["equal_rank"]
     start = cfg["stage_b_start"]
     n = start["tasks"] - 1
     rank = cfg["projection"]["rank"]
     strength = cfg["stage_b_order"]["lambda"]
     weight, bias = head["weight"], head["bias"]
-    prefix = run_sequence("intraining", forget_subsets(fit, list(range(n))), head, cfg, seed)["updates"]
+    order = list(range(n)) if order is None else list(order)
+    if sorted(order) != list(range(n)):
+        raise ValueError("Invalid prefix order")
+    prefix = run_sequence("intraining", forget_subsets(fit, order), head, cfg, seed,
+                          seed_offsets=order)["updates"]
     space = SubspaceProjector(len(weight), cfg["projection"])
     for patch in prefix:
         if space.reserve(patch) != rank:
@@ -73,7 +78,7 @@ def measure(cfg, head, fit, dev, seed, *, targets=None, trials=1, persist=None):
         draw_seed = opt["random_seed"] + seed
         if trials > 1:
             draw_seed = opt["random_seed"] + (seed * weight.shape[1] + target) * trials
-        for branch, p, alignment in choices(space, gradient, rank, draw_seed, trials):
+        for branch, p, alignment in select(space, gradient, rank, draw_seed, trials):
             patch = train_adapter(subset, weight, bias, p, cfg, seed * 100 + n).effective_update().detach()
             torch.testing.assert_close(p @ patch, patch)
             after = scores(prefix + [patch])
