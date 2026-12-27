@@ -117,9 +117,8 @@ notebook10:
   min_gap_pp: 10.0  # Pilot threshold in percentage points.
 
 vit:
-  preparation: nb11-vit-tiny-v1
-  validation: nb12-vit-tiny-v1
-  drive: /content/drive/MyDrive/osp-study
+  preparation: nb11-vit-tiny-v2
+  validation: nb12-vit-tiny-v2
   archive: tiny-imagenet-200.zip
   urls:
     - https://cs231n.stanford.edu/tiny-imagenet-200.zip

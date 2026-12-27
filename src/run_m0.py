@@ -84,7 +84,7 @@ def prepare_baseline(config, check_only=False):
             "Seeds repeat evaluation of one fixed checkpoint and cache; they are not independent training runs.",
             "Clean accuracy covers the full test set, not a task-dependent retained subset.",
             "No unlearning or projection experiment has run.",
-            "Local output is not persistent storage in Colab; configure a mounted Drive destination there.",
+            "Colab storage is temporary. Verify persistent results in R2.",
         ],
     }
     save_json(folder / "report.json", report)

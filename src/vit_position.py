@@ -21,14 +21,13 @@ def load_inputs(cfg, store):
     ready = json.loads((out / "ready.json").read_text())
     if meta["config"] != cfg or ready != dict(identity=digest(meta), passed=True):
         raise ValueError("Notebook 11 must pass with the same configuration")
-    drive = Path(v["drive"]) / out.name
-    fit, _, val, split = splits(out, drive, meta)
+    fit, _, val, split = splits(out, meta)
     if json.loads((out / "split.json").read_text()) != split:
         raise ValueError("Training split mismatch")
     fit, val = [to_projection_dtype(x, cfg) for x in (fit, val)]
     inputs = {}
     for seed in cfg["seeds"]:
-        head = checkpoint(out, drive, meta, f"head-{seed}")
+        head = checkpoint(out, meta, f"head-{seed}")
         inputs[seed] = (to_projection_dtype(head, cfg), fit, val)
     records = {p.name: json.loads(p.read_text()) for p in out.glob("*.jsonl")}
     return inputs, dict(preparation=meta, split=split, records=records)

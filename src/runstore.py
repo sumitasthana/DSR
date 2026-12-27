@@ -10,9 +10,8 @@ The notebook side is two lines:
     store = connect()                 # None when no credentials are present
     store and store.put(OUT, RUN)
 
-Only small files belong here: CSVs, PNGs, JSON. Model checkpoints do not. There
-is no resume and no partial upload, because nothing we save takes long enough
-to need one.
+R2 is the only persistent store for results, feature shards and model checkpoints.
+Individual runners define completion records and recovery boundaries.
 """
 
 from pathlib import Path, PurePosixPath

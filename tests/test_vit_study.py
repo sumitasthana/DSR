@@ -1,4 +1,4 @@
-﻿import io
+import io
 import shutil
 from zipfile import ZipFile
 
@@ -38,7 +38,7 @@ def test_vit_handoff(config, tmp_path, monkeypatch):
     config["notebook10"].update(base_order=[0, 1, 2], early=[2], late=[3])
     config["unlearn"]["epochs"] = 2
     v = config["vit"]
-    v.update(drive=str(tmp_path), width=8, classes=6, train_count=12, val_count=3,
+    v.update(width=8, classes=6, train_count=12, val_count=3,
              batch=5, head_min_pct=0, head_epochs=2, ranks=[1, 2], shard=28)
     path = tmp_path / "test.zip"
     root = "tiny-imagenet-200/"
@@ -60,14 +60,22 @@ def test_vit_handoff(config, tmp_path, monkeypatch):
         names, rows = tiny.index_images(z, v)
     meta = dict(config=config, classes=names, transform="synthetic")
     out = tmp_path / "outputs" / v["preparation"]
-    drive = tmp_path / out.name
     tiny.write_once(out / "metadata.json", meta)
+    tiny.sync_file(store, out / "metadata.json")
     model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(12, 8))
-    state = out, drive, meta, path, rows, model, ToTensor()
+    state = out, meta, path, rows, model, ToTensor()
     tiny.extract(state, store)
+    remote = store.root / out.name
+    assert len(list(remote.glob("features-*.pt"))) == len(tiny.parts(v))
+    # Recover in a new workspace after losing a single completion marker.
+    (remote / "features-0.jsonl").unlink()
+    shutil.rmtree(out)
+    store.get(out.name, out)
     tiny.extract(state, store)
-    heads = tiny.fit_heads(out, drive, meta, store)
-    assert tiny.finish(out, drive, meta, heads, store)
+    heads = tiny.fit_heads(out, meta, store)
+    assert tiny.finish(out, meta, heads, store)
+    assert len(list(remote.glob("head-*.pt"))) == len(config["seeds"])
+    shutil.rmtree(out)
     inputs, source = vit.load_inputs(config, store)
     for rank in v["ranks"]:
         identity, dest = vit.plan(config, source, rank)
@@ -75,7 +83,7 @@ def test_vit_handoff(config, tmp_path, monkeypatch):
         result = vit.run_rank(config, inputs, identity, dest, store, pending)
         assert len(result["positions"]) == 8
         assert study.resume(identity, dest, store) == []
-    (drive / "head-0.pt").write_bytes(b"bad")
+    (remote / "head-0.pt").write_bytes(b"bad")
     with pytest.raises(ValueError, match="Corrupt"):
         vit.load_inputs(config, store)
 
