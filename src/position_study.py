@@ -1,4 +1,4 @@
-﻿"""Notebook 10. Compare all reserved spans while balancing class positions."""
+"""Notebook 10. Compare all reserved spans while balancing class positions."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,7 +18,7 @@ def orders(cfg):
     opt = cfg["notebook10"]
     base = opt["base_order"]
     n = cfg["stage_b_start"]["tasks"] - 1
-    if sorted(base) != list(range(n)) or (n + 1) * cfg["projection"]["rank"] != cfg["model"]["feature_dim"]:
+    if sorted(base) != list(range(n)) or (n + 1) * cfg["projection"]["rank"] > cfg["model"]["feature_dim"]:
         raise ValueError("Expected one group per request plus one remaining group")
     early, late = map(set, (opt["early"], opt["late"]))
     if not early or not late or min(early) < 2 or max(early) >= min(late) or max(late) > n:
@@ -71,7 +71,11 @@ def read_block(path, identity, seed, index):
         raise ValueError(f"Inconsistent records in {path}")
     width = len(order) + 1
     totals = np.array([r["alignment"] for r in rows]).reshape(-1, width).sum(axis=1)
-    np.testing.assert_allclose(totals, 1.)
+    cfg = identity["cache"]["config"]
+    if width * cfg["projection"]["rank"] == cfg["model"]["feature_dim"]:
+        np.testing.assert_allclose(totals, 1.)
+    elif not np.isfinite(totals).all() or (totals > 1 + cfg["projection"]["feasibility_atol"]).any():
+        raise ValueError("Invalid partial gradient energy")
     return rows
 
 
@@ -90,11 +94,12 @@ def resume(identity, out, store):
     return pending
 
 
-def run(inputs, identity, out, store, pending):
+def run(inputs, identity, out, store, pending, selector=spans):
     cfg = identity["cache"]["config"]
     for number, (seed, index) in enumerate(pending, 1):
         order = identity["orders"][index]
-        rows = measure(cfg, *inputs, seed, order=order, select=spans)
+        tensors = inputs[seed] if isinstance(inputs, dict) else inputs
+        rows = measure(cfg, *tensors, seed, order=order, select=selector)
         for r in rows:
             pos = r["branch"]
             source = order[pos-1] if pos <= len(order) else None

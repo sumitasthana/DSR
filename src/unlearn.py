@@ -32,12 +32,19 @@ def train_adapter(subset, weight, bias, projector_matrix, cfg, seed):
     optimiser = torch.optim.Adam(head.parameters(), lr=options["lr"])
     features, labels = subset["features"], subset["labels"]
     count = len(labels)
+    cached = options.get("cache_frozen_products", False)
+    if cached:
+        # X(W + PAB) + b = (XW + b) + (XP)AB. Only A and B change.
+        base = features @ head.weight + head.bias
+        projected = features @ head.projector
     for _ in range(options["epochs"]):
         order = torch.randperm(count)
         for start in range(0, count, options["batch_size"]):
             index = order[start:start + options["batch_size"]]
             optimiser.zero_grad()
-            nn.functional.cross_entropy(head(features[index]), labels[index]).backward()
+            logits = (base[index] + projected[index] @ head.a @ head.b
+                      if cached else head(features[index]))
+            nn.functional.cross_entropy(logits, labels[index]).backward()
             optimiser.step()
     return head
 

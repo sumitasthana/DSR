@@ -115,3 +115,27 @@ notebook10:
   early: [2, 3, 4, 5]  # Keep the first position separate.
   late: [12, 13, 14, 15]
   min_gap_pp: 10.0  # Pilot threshold in percentage points.
+
+vit:
+  preparation: nb11-vit-tiny-v1
+  validation: nb12-vit-tiny-v1
+  drive: /content/drive/MyDrive/osp-study
+  archive: tiny-imagenet-200.zip
+  urls:
+    - https://cs231n.stanford.edu/tiny-imagenet-200.zip
+    - https://zenodo.org/records/10720917/files/tiny-imagenet-200.zip?download=1
+  md5: 90528d7ca1a48142e341f4ef8d21d0de
+  weights: IMAGENET1K_V1
+  classes: 200
+  width: 768
+  train_count: 500
+  val_count: 50
+  batch: 64
+  shard: 5000
+  head_epochs: 12
+  head_batch: 512
+  head_lr: 0.001
+  head_min_pct: 30.0  # Development quality gate before spending time on deletion.
+  ranks: [4, 48]
+  residual_seed: 8791
+  source_seed: 381  # Shuffle sorted WordNet IDs before selecting classes.

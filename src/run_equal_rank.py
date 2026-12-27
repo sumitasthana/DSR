@@ -81,13 +81,15 @@ def measure(cfg, head, fit, dev, seed, *, targets=None, trials=1, persist=None,
         for branch, p, alignment in select(space, gradient, rank, draw_seed, trials):
             patch = train_adapter(subset, weight, bias, p, cfg, seed * 100 + n).effective_update().detach()
             torch.testing.assert_close(p @ patch, patch)
+            effective = torch.linalg.matrix_rank(patch, atol=cfg["projection"]["rank_atol"],
+                                                 rtol=cfg["projection"]["rank_rtol"]).item()
             after = scores(prefix + [patch])
             delta = after - before
             rows.append(dict(seed=seed, target=target, branch=branch, alignment=alignment,
                              before=before[target], after=after[target], drop=-delta[target],
                              worst_rebound=max(0., delta[:n].max()), worst_old=after[:n].max(),
                              retain_change=delta[start["fixed_retain_start"]:].mean(),
-                             update_norm=patch.norm().item(), before_all=before.tolist(),
+                             effective_rank=effective, free_rank=space.free_rank, update_norm=patch.norm().item(), before_all=before.tolist(),
                              after_all=after.tolist()))
         if persist:
             persist(target, rows[offset:])
