@@ -16,6 +16,12 @@ class Store:
     def __init__(self, root):
         self.root = root
 
+    prefix = "dsr"
+
+    def keys(self, prefix):
+        run = prefix.split("/")[1]
+        return [prefix + f.name for f in (self.root / run).iterdir()]
+
     def runs(self):
         return [p.name for p in self.root.iterdir()]
 
@@ -82,8 +88,19 @@ def test_vit_handoff(config, tmp_path, monkeypatch):
     fresh["cache"]["root"] = "/content/DSR12/outputs/m0"
     inputs, source = vit.load_inputs(fresh, store)
     shutil.copytree(remote, store.root / vit.LEGACY, ignore=shutil.ignore_patterns("*.pt"))
-    vit.transfer(remote, store)
+    bundle = tmp_path / "original.zip"
+    with ZipFile(bundle, "w") as z:
+        for f in remote.glob("*.pt"):
+            z.write(f, "folder/" + f.name)
+        z.writestr("../ignore", "unrelated")
     fresh["vit"]["preparation"] = "missing"
+    (store.root / "missing").mkdir()
+    (store.root / vit.TRANSFER).mkdir()
+    content = tmp_path / "content"
+    vit.ensure_preparation(fresh, store, content, lambda: [bundle])
+    assert not (content / "ignore").exists()
+    shutil.rmtree(content)
+    vit.ensure_preparation(fresh, store, content, lambda: pytest.fail("Unexpected upload"))
     restored, _ = vit.load_inputs(fresh, store)
     torch.testing.assert_close(restored[0][0]["weight"], inputs[0][0]["weight"])
     for rank in v["ranks"]:

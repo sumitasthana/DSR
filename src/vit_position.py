@@ -4,12 +4,13 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
+from zipfile import ZipFile
 
 import torch
 
 from . import position_study as study
-from .common import digest, provenance, seed_everything
-from .tiny_features import checkpoint, splits
+from .common import digest, file_hash, provenance, seed_everything
+from .tiny_features import checkpoint, parts, splits
 from .unlearn import to_projection_dtype
 
 
@@ -27,6 +28,70 @@ def compatible(original, current, transferred=False):
         saved["vit"]["preparation"] = current["vit"]["preparation"]
         saved["vit"]["validation"] = current["vit"]["validation"]
     return saved == current
+
+
+def preparation(cfg, store):
+    """A partial upload is not a usable preparation."""
+    runs = store.runs()
+    for name in (cfg["vit"]["preparation"], TRANSFER):
+        if name in runs:
+            prefix = f"{store.prefix}/{name}/"
+            if prefix + "ready.json" in store.keys(prefix):
+                return name
+    return None
+
+
+def collect(files, folder, expected):
+    """Stage only named, hash-matched tensors, including nested ZIP members."""
+    folder.mkdir(parents=True, exist_ok=True)
+    missing = {name for name, sha in expected.items()
+               if not (folder / name).is_file() or file_hash(folder / name) != sha}
+    for path in files:
+        if not missing:
+            break
+        if path.name in missing and file_hash(path) == expected[path.name]:
+            shutil.copyfile(path, folder / path.name)
+            missing.remove(path.name)
+        elif path.suffix.lower() == ".zip":
+            with ZipFile(path) as archive:
+                for member in archive.infolist():
+                    name = Path(member.filename).name
+                    if name not in missing:
+                        continue
+                    with archive.open(member) as src, (folder / name).open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    if file_hash(folder / name) == expected[name]:
+                        missing.remove(name)
+    return sorted(missing)
+
+
+def ensure_preparation(cfg, store, content, upload):
+    if preparation(cfg, store):
+        return
+    if LEGACY not in store.runs():
+        raise RuntimeError("Finish Notebook 11 before running Notebook 12.")
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        store.get(LEGACY, root)
+        meta = json.loads((root / "metadata.json").read_text())
+        if not (root / "ready.json").exists() or not compatible(meta["config"], cfg, True):
+            raise RuntimeError("Finish Notebook 11 with matching settings first.")
+        keys = [f"features-{i}" for i, _ in parts(cfg["vit"])] + [f"head-{s}" for s in cfg["seeds"]]
+        expected = {k + ".pt": json.loads((root / (k + ".jsonl")).read_text())["sha256"]
+                    for k in keys}
+    folder = content / "v1"
+    candidates = list(content.glob("*.pt")) + list(content.glob("*.zip"))
+    for parent in (folder, content / LEGACY):
+        candidates.extend(parent.rglob("*.pt"))
+        candidates.extend(parent.glob("*.zip"))
+    missing = collect(candidates, folder, expected)
+    if missing:
+        print(f"Select the original Notebook 11 ZIP or {len(missing)} missing tensor files.")
+        missing = collect(upload(), folder, expected)
+    if missing:
+        raise ValueError("Missing or mismatched tensors. Retry this cell with: " + ", ".join(missing))
+    print("Verified all tensors. Copying to R2.", flush=True)
+    transfer(folder, store)
 
 
 def transfer(folder, store):
@@ -56,9 +121,11 @@ def load_inputs(cfg, store):
     v = cfg["vit"]
     torch.set_num_threads(cfg["runtime"]["threads"])
     seed_everything(cfg["seeds"][0])
-    runs = store.runs()
-    transferred = v["preparation"] not in runs and TRANSFER in runs
-    out = Path("outputs") / (TRANSFER if transferred else v["preparation"])
+    name = preparation(cfg, store)
+    if not name:
+        raise ValueError("No completed R2 preparation")
+    transferred = name == TRANSFER
+    out = Path("outputs") / name
     print("Loading R2 preparation", out.name)
     store.get(out.name, out)
     meta = json.loads((out / "metadata.json").read_text())
