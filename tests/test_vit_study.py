@@ -76,7 +76,16 @@ def test_vit_handoff(config, tmp_path, monkeypatch):
     assert tiny.finish(out, meta, heads, store)
     assert len(list(remote.glob("head-*.pt"))) == len(config["seeds"])
     shutil.rmtree(out)
-    inputs, source = vit.load_inputs(config, store)
+    from copy import deepcopy
+    fresh = deepcopy(config)
+    fresh["data"]["root"] = "/content/DSR12/data"
+    fresh["cache"]["root"] = "/content/DSR12/outputs/m0"
+    inputs, source = vit.load_inputs(fresh, store)
+    shutil.copytree(remote, store.root / vit.LEGACY, ignore=shutil.ignore_patterns("*.pt"))
+    vit.transfer(remote, store)
+    fresh["vit"]["preparation"] = "missing"
+    restored, _ = vit.load_inputs(fresh, store)
+    torch.testing.assert_close(restored[0][0]["weight"], inputs[0][0]["weight"])
     for rank in v["ranks"]:
         identity, dest = vit.plan(config, source, rank)
         pending = study.resume(identity, dest, store)

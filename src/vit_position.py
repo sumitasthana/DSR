@@ -2,6 +2,8 @@
 import json
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import shutil
 
 import torch
 
@@ -11,15 +13,57 @@ from .tiny_features import checkpoint, splits
 from .unlearn import to_projection_dtype
 
 
+LEGACY = "nb11-vit-tiny-v1"
+TRANSFER = LEGACY + "-r2"
+
+
+def compatible(original, current, transferred=False):
+    saved = deepcopy(original)
+    # The notebooks use different scratch checkout directories.
+    for section in ("data", "cache"):
+        saved[section]["root"] = current[section]["root"]
+    if transferred:
+        saved["vit"].pop("drive", None)
+        saved["vit"]["preparation"] = current["vit"]["preparation"]
+        saved["vit"]["validation"] = current["vit"]["validation"]
+    return saved == current
+
+
+def transfer(folder, store):
+    """Copy completed v1 tensors from an existing folder without modifying the originals."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        store.get(LEGACY, root)
+        meta = json.loads((root / "metadata.json").read_text())
+        ready = root / "ready.json"
+        if json.loads(ready.read_text()) != dict(identity=digest(meta), passed=True):
+            raise ValueError("Incomplete or failed v1 run")
+        ready_bytes = ready.read_bytes()
+        ready.unlink()
+        for log in root.glob("*.jsonl"):
+            shutil.copyfile(Path(folder) / (log.stem + ".pt"), root / (log.stem + ".pt"))
+            checkpoint(root, meta, log.stem)
+        store.put(root, TRANSFER)
+        with TemporaryDirectory() as check:
+            store.get(TRANSFER, Path(check))
+            for log in root.glob("*.jsonl"):
+                checkpoint(Path(check), meta, log.stem)
+        ready.write_bytes(ready_bytes)
+        store.put(root, TRANSFER)
+
+
 def load_inputs(cfg, store):
     v = cfg["vit"]
     torch.set_num_threads(cfg["runtime"]["threads"])
     seed_everything(cfg["seeds"][0])
-    out = Path("outputs") / v["preparation"]
+    runs = store.runs()
+    transferred = v["preparation"] not in runs and TRANSFER in runs
+    out = Path("outputs") / (TRANSFER if transferred else v["preparation"])
+    print("Loading R2 preparation", out.name)
     store.get(out.name, out)
     meta = json.loads((out / "metadata.json").read_text())
     ready = json.loads((out / "ready.json").read_text())
-    if meta["config"] != cfg or ready != dict(identity=digest(meta), passed=True):
+    if not compatible(meta["config"], cfg, transferred) or ready != dict(identity=digest(meta), passed=True):
         raise ValueError("Notebook 11 must pass with the same configuration")
     fit, _, val, split = splits(out, meta)
     if json.loads((out / "split.json").read_text()) != split:
